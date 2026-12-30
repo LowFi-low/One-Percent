@@ -74,6 +74,8 @@ details[open] summary{margin-bottom:6px}
 .cell span{display:flex;gap:3px;height:6px}
 .cell i{width:6px;height:6px;border-radius:50%;background:var(--fg)}
 .cell i.e{background:var(--acc)}
+.count{background:var(--bg);border-left:3px solid var(--acc);border-radius:8px;padding:4px 8px;font-size:13px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.link{display:flex;align-items:center;justify-content:center;text-decoration:none;color:inherit}
 nav{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.95);border-top:1px solid var(--line);display:flex;justify-content:center;padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px));z-index:20}
 nav button{flex:1;max-width:104px;border:0;background:none;min-height:52px;font-size:10.5px;font-weight:600;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 0}
 nav button[aria-current=page]{color:var(--fg)}
@@ -127,7 +129,7 @@ function defaultState(){return{v:3,updatedAt:0,name:'',city:true,tasks:[],later:
   events:[],meals:[],foods:[],goals:{kcalMin:3000,kcalMax:3300,pMin:150,pMax:170,c:0,f:0},reflections:{},
   habits:[['h1','Training / Bewegung',4],['h2','Protein- und Kalorienziel',7],['h3','Zeit mit Gott',7],['h4','Gebet / Bibellesen',7],['h5','Mobility',3],['h6','Bewusste Zeit mit meiner Frau',5],['h7','Ausreichend Schlaf',7]].map(([id,name,goal])=>({id,name,goal})),checks:{},
   exercises:[['o1','o','Bankdrücken'],['o2','o','Latzug'],['o3','o','Schulterdrücken'],['o4','o','Rudern'],['o5','o','Bizepscurls'],['o6','o','Trizepsdrücken'],['u1','u','Kniebeugen'],['u2','u','Rumänisches Kreuzheben'],['u3','u','Beinpresse'],['u4','u','Ausfallschritte'],['u5','u','Beinbeuger'],['u6','u','Wadenheben']].map(([id,plan,name])=>({id,plan,name,sets:3})),
-  workouts:[],active:null,weights:{},weekNotes:{}}}
+  workouts:[],active:null,weights:{},weekNotes:{},backupAt:''}}
 function mergeDefaults(def,val){
   if(Array.isArray(def))return Array.isArray(val)?val:def;
   if(def&&typeof def==='object'){
@@ -191,7 +193,7 @@ function syncText(){return{ok:'Gespeichert in deinem Konto.',saving:'Speichere g
 async function boot(){
   const mountTs=S.updatedAt||0;
   const h=await getSyncHandle();
-  if(!h){setSync('local');return}
+  if(!h){setSync('local');if(idle())render();return}
   sr.h=h;
   try{
     const r=await fetchRemote(h);
@@ -219,7 +221,15 @@ const ui={tab:'heute',foodDate:'',cal:'month',sel:'',fit:'train',week:0,allHabit
 const TABS=[['heute','Heute','M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'],['kalender','Kalender','M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'],['fitness','Fitness','M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12'],['routinen','Routinen','M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5'],['fortschritt','Fortschritt','M4 20V10M10 20V4M16 20v-7M22 20H2']];
 const head=(title,sub,gear)=>`<div class="head"><div><p class="date">${esc(sub)}</p><h1>${esc(title)}</h1></div>${gear?'<button class="btn sm" data-act="settings">Einstellungen</button>':''}</div>`;
 const draft=(k)=>`data-draft="${k}" value="${esc(ui.draft[k]||'')}"`;
-function eventRow(e,withDate){return`<div class="li"><button class="t grow" data-act="event" data-id="${e.id}"><strong>${esc(e.title)}</strong><br><span class="small mute">${withDate?esc(fmtLong(e.date))+' · ':''}${e.start?esc(e.start)+(e.end?'–'+esc(e.end):'')+' Uhr':'Ganztägig'}</span></button><span class="mute" aria-hidden="true">›</span></div>`}
+function countdown(e){
+  const days=Math.round((parseISO(e.date)-parseISO(todayISO()))/864e5);
+  if(days>0)return days===1?'morgen':'in '+days+' Tagen';
+  if(!e.start)return'heute';
+  const min=t=>{const[h,m]=t.split(':').map(Number);return h*60+m},now=min(nowHM()),left=min(e.start)-now;
+  if(left>0)return'in '+(left>=60?Math.floor(left/60)+' Std. ':'')+(left%60?left%60+' Min.':'');
+  return left===0||(e.end&&min(e.end)>now)?'läuft jetzt':'vorbei';
+}
+function eventRow(e,withDate,timer){return`<div class="li"><button class="t grow" data-act="event" data-id="${e.id}"><strong>${esc(e.title)}</strong><br><span class="small mute">${withDate?esc(fmtLong(e.date))+' · ':''}${e.start?esc(e.start)+(e.end?'–'+esc(e.end):'')+' Uhr':'Ganztägig'}</span></button>${timer?`<span class="count">${countdown(e)}</span>`:''}<span class="mute" aria-hidden="true">›</span></div>`}
 function nutritionCard(today){
   const s=sumOn(today),g=S.goals,meals=S.meals.filter(m=>m.date===today);
   return`<section class="card" aria-label="Ernährung"><header><h2>Ernährung</h2><button class="btn sm primary" data-act="meal" data-date="${today}">+ Mahlzeit</button></header>
@@ -229,20 +239,25 @@ function nutritionCard(today){
   ${SLOTS.map(sl=>meals.filter(m=>m.slot===sl).map(m=>`<div class="li"><button class="t grow" data-act="meal" data-id="${m.id}">${esc(m.name)}<br><span class="small mute">${sl} · ${fmt(m.kcal)} kcal · ${fmt(m.p)} g Protein</span></button><button class="x" data-act="mealDel" data-id="${m.id}" aria-label="${esc(m.name)} entfernen">×</button></div>`).join('')).join('')}
   <button class="btn sm" data-act="goals">Ziele anpassen</button></section>`;
 }
+function backupCard(today){
+  const first=S.tasks.concat(S.meals).map(x=>x.date).concat(Object.keys(S.checks)).sort()[0],ref=S.backupAt||first;
+  return syncState==='local'&&ref&&ref<=addDays(today,-7)?`<section class="card imp"><p>Deine Daten liegen nur auf diesem iPhone. Zeit für eine Sicherung.</p><button class="btn sm primary" data-act="backup">Daten kopieren</button></section>`:'';
+}
 function viewHeute(today){
   const mine=tasksOn(today),done=mine.filter(t=>t.done).length,full=mine.length>=MAX_TASKS;
   const old=S.tasks.filter(t=>t.date<today&&t.date>=addDays(today,-3)&&!t.done);
   const ev=eventsOn(today);
+  const next=S.events.filter(e=>e.date>today).sort((a,b)=>(a.date+(a.start||'')).localeCompare(b.date+(b.start||''))).slice(0,3);
   const pool=SUGGESTIONS.filter(x=>!mine.some(t=>t.text===x)&&!S.later.some(l=>l.text===x));
   const sug=[0,1,2,3].slice(0,pool.length).map(i=>pool[(dayOfYear(today)*3+ui.sug*4+i)%pool.length]);
   const rpool=S.rem.custom.concat(REMINDERS),ridx=S.rem.date===today?S.rem.idx:(dayOfYear(today)*7)%rpool.length;
   const due=S.rem.time&&nowHM()>=S.rem.time&&S.rem.ack!==today;
   const pct=mine.length?Math.round(done/mine.length*100):0;
-  return head(greeting()+(S.name?', '+S.name:''),fmtLong(today),true)+
+  return head(greeting()+(S.name?', '+S.name:''),fmtLong(today),true)+backupCard(today)+
   `<section class="card" aria-label="Tagesfortschritt"><header><h2>Tagesfortschritt</h2><strong>${pct} %</strong></header>${bar(done,mine.length,'Tagesfortschritt')}<p class="small mute">${mine.length?done+' von '+mine.length+' Aufgaben erledigt':'Lege fest, was heute zählt.'}</p></section>
-  <section class="card" aria-label="Termine"><header><h2>Termine heute</h2><button class="btn sm" data-act="event">+ Termin</button></header>${ev.length?ev.map(e=>eventRow(e)).join(''):'<p class="small mute">Keine Termine.</p>'}</section>
+  <section class="card" aria-label="Termine"><header><h2>Termine heute</h2><button class="btn sm" data-act="event">+ Termin</button></header>${ev.length?ev.map(e=>eventRow(e,false,true)).join(''):'<p class="small mute">Keine Termine.</p>'}${next.length?'<p class="small mute" style="margin-top:6px">Demnächst</p>'+next.map(e=>eventRow(e,true,true)).join(''):''}</section>
   <section class="card" aria-label="Aufgaben"><header><h2>Heute wichtig</h2><span class="small mute">${mine.length?mine.length+' von max. 5':'3 bis 5 Dinge'}</span></header>
-  ${mine.map(t=>`<div class="li ${t.done?'done':''}"><button class="check" role="checkbox" aria-checked="${!!t.done}" aria-label="${esc(t.text)}" data-act="toggle" data-id="${t.id}"><i>${t.done?'✓':''}</i></button><span class="t grow">${esc(t.text)}</span><button class="x" data-act="taskDel" data-id="${t.id}" aria-label="${esc(t.text)} entfernen">×</button></div>`).join('')}
+  ${mine.map(t=>`<div class="li ${t.done?'done':''}"><button class="check" role="checkbox" aria-checked="${!!t.done}" aria-label="${esc(t.text)}" data-act="toggle" data-id="${t.id}"><i>${t.done?'✓':''}</i></button><button class="t grow" data-act="taskEdit" data-id="${t.id}">${esc(t.text)}</button><button class="x" data-act="taskDel" data-id="${t.id}" aria-label="${esc(t.text)} entfernen">×</button></div>`).join('')}
   <form class="row" data-form="task"><input class="input" name="text" maxlength="90" autocomplete="off" aria-label="Neue Aufgabe" placeholder="${full?'Voll. Kommt auf Später.':'Was ist heute wichtig?'}" ${draft('task')}><button class="btn primary" aria-label="Hinzufügen">+</button></form>
   ${full?'':`<div class="chips">${sug.map(x=>`<button class="chip" data-act="sug" data-text="${esc(x)}">${esc(x)}</button>`).join('')}<button class="chip" data-act="moreSug">Andere Ideen</button></div>`}</section>`+
   (old.length?`<section class="card"><header><h2>Von den letzten Tagen</h2></header>${old.map(t=>`<div class="li"><span class="t grow">${esc(t.text)}</span><button class="btn sm" data-act="toToday" data-id="${t.id}">Heute</button><button class="x" data-act="taskDel" data-id="${t.id}" aria-label="Loslassen">×</button></div>`).join('')}</section>`:'')+
@@ -390,7 +405,7 @@ function closeSheet(){$('#sheet').innerHTML='';document.body.style.overflow='';r
 const field=(label,name,value,extra)=>`<label>${label}<input class="input" name="${name}" value="${esc(value)}" ${extra||''}></label>`;
 function eventSheet(id,date){
   const e=S.events.find(x=>x.id===id)||{title:'',date:date||todayISO(),start:'',end:'',note:''};
-  openSheet(id?'Termin bearbeiten':'Neuer Termin',`<form data-form="event" data-id="${id||''}" style="display:contents">${field('Titel','title',e.title,'required maxlength="90"')}${field('Datum','date',e.date,'type="date" required')}<div class="two">${field('Von','start',e.start,'type="time"')}${field('Bis','end',e.end,'type="time"')}</div>${field('Notiz','note',e.note,'maxlength="300"')}<button class="btn primary">Speichern</button></form>${id?`<button class="btn" data-act="confirm" data-do="eventDel" data-id="${id}">Termin löschen</button>`:''}`);
+  openSheet(id?'Termin bearbeiten':'Neuer Termin',`<form data-form="event" data-id="${id||''}" style="display:contents">${field('Titel','title',e.title,'required maxlength="90"')}${field('Datum','date',e.date,'type="date" required')}<div class="two">${field('Von','start',e.start,'type="time"')}${field('Bis','end',e.end,'type="time"')}</div>${field('Notiz','note',e.note,'maxlength="300"')}<button class="btn primary">Speichern</button></form>${id?`<a class="btn link" target="_blank" rel="noopener" href="${esc(googleLink(e))}">In Google Kalender öffnen</a><button class="btn" data-act="confirm" data-do="eventDel" data-id="${id}">Termin löschen</button>`:''}`);
 }
 function mealSheet(id,date){
   const m=S.meals.find(x=>x.id===id);
@@ -401,6 +416,10 @@ function mealSheet(id,date){
 }
 function fillFood(g){const f=ui.food,form=$('form[data-form=meal]');if(!f||!form)return;const k=num(g)/100;
   form.elements.name.value=f.name+' ('+fmt(num(g))+' g)';['kcal','p','c','f'].forEach(x=>form.elements[x].value=String(Math.round(f[x]*k*10)/10).replace('.',','))}
+function taskSheet(id){const t=S.tasks.find(x=>x.id===id);if(t)openSheet('Aufgabe bearbeiten',`<form data-form="taskEdit" data-id="${id}" style="display:contents">${field('Aufgabe','text',t.text,'required maxlength="90"')}<button class="btn primary">Speichern</button></form>`)}
+function googleLink(e){const d=e.date.replace(/-/g,''),t=x=>x.replace(':','')+'00';let dates=d+'/'+addDays(e.date,1).replace(/-/g,'');
+  if(e.start){const[h,m]=e.start.split(':').map(Number);let end=e.end;if(!end||end<=e.start)end=h<23?pad(h+1)+':'+pad(m):'23:59';dates=d+'T'+t(e.start)+'/'+d+'T'+t(end)}
+  return'https://calendar.google.com/calendar/render?'+new URLSearchParams({action:'TEMPLATE',text:e.title,dates,details:e.note||''})}
 function goalsSheet(){const g=S.goals;openSheet('Ernährungsziele',`<form data-form="goals" style="display:contents"><div class="two">${field('Kalorien von','kcalMin',g.kcalMin,'inputmode="numeric" required')}${field('Kalorien bis','kcalMax',g.kcalMax,'inputmode="numeric" required')}${field('Protein von (g)','pMin',g.pMin,'inputmode="numeric" required')}${field('Protein bis (g)','pMax',g.pMax,'inputmode="numeric" required')}${field('Kohlenhydrate (g)','c',g.c||'','inputmode="numeric"')}${field('Fett (g)','f',g.f||'','inputmode="numeric"')}</div><button class="btn primary">Speichern</button></form>`)}
 function settingsSheet(){
   openSheet('Einstellungen',`<form data-form="settings" style="display:contents">${field('Dein Name','name',S.name,'maxlength="30"')}${field('Impuls hervorheben ab (Uhrzeit)','time',S.rem.time,'type="time"')}<p class="small mute">Erscheint beim Öffnen der App. Es gibt keine Push-Mitteilungen.</p>${field('Eigenen Impuls-Satz hinzufügen','rem','','maxlength="160"')}<button class="btn primary">Speichern</button></form>
@@ -428,8 +447,8 @@ const ACTIONS={
   otherRem:()=>change(s=>{const n=s.rem.custom.length+REMINDERS.length,d=todayISO(),i=s.rem.date===d?s.rem.idx:(dayOfYear(d)*7)%n;s.rem.date=d;s.rem.idx=(i+1)%n}),
   ack:()=>change(s=>{s.rem.ack=todayISO()}),
   event:(id,el)=>eventSheet(id,el.dataset.date),meal:(id,el)=>mealSheet(id,el.dataset.date),goals:()=>goalsSheet(),settings:()=>settingsSheet(),close:()=>closeSheet(),
-  backup:()=>{const txt=JSON.stringify(S),show=()=>{const t=$('#restore');t.value=txt;t.select();toast('Bitte den markierten Text selbst kopieren')};
-    try{navigator.clipboard.writeText(txt).then(()=>toast('Kopiert. Füge es z. B. in Notizen ein.'),show)}catch(e){show()}},
+  backup:()=>{const txt=JSON.stringify(S),show=()=>{if(!$('#restore'))settingsSheet();const t=$('#restore');t.value=txt;t.select();toast('Bitte den markierten Text selbst kopieren')};
+    try{navigator.clipboard.writeText(txt).then(()=>{change(s=>{s.backupAt=todayISO()},!!$('#sheet').firstChild);toast('Kopiert. Füge es z. B. in Notizen ein.')},show)}catch(e){show()}},
   habit:id=>habitSheet(id),
   week:n=>{ui.week=Math.min(0,ui.week+Number(n));render()},
   allHabits:()=>{ui.allHabits=!ui.allHabits;render()},
@@ -444,6 +463,7 @@ const ACTIONS={
     if(ui.cal==='month'){const x=parseISO(c);ui.sel=toISO(new Date(x.getFullYear(),x.getMonth()+n,1))}else ui.sel=addDays(c,ui.cal==='week'?7*n:n);render()},
   dbFood:i=>{ui.food=FOODDB[i];$('#gl').hidden=false;$('#grams').value=100;$('#fr').innerHTML='';$('#fq').value=ui.food.name;fillFood(100)},
   foodDay:n=>{const t=todayISO(),d=addDays(ui.foodDate||t,Number(n));ui.foodDate=d>=t?'':d;render()},
+  taskEdit:id=>taskSheet(id),
   mealDel:id=>change(s=>{s.meals=s.meals.filter(x=>x.id!==id)}),
   useFood:id=>{$('#gl').hidden=true;const f=S.foods.find(x=>x.id===id),form=$('form[data-form=meal]');if(f&&form)['name','kcal','p','c','f'].forEach(k=>form.elements[k].value=f[k]||'')},
   remDel:i=>{change(s=>s.rem.custom.splice(+i,1),true);settingsSheet()},
@@ -464,6 +484,7 @@ const ACTIONS={
   },
 };
 const FORMS={
+  taskEdit:(v,form)=>{const t=v.text.trim();if(!t)return;change(s=>{const x=s.tasks.find(x=>x.id===form.dataset.id);if(x)x.text=t},true);closeSheet()},
   plan:(v,form)=>{const t=v.text.trim(),d=form.dataset.date;if(!t)return;if(tasksOn(d).length>=MAX_TASKS)return toast('An diesem Tag sind schon 5 Aufgaben.');ui.draft.plan='';change(s=>s.tasks.push({id:uid(),text:t,date:d,done:false}))},
   task:v=>{const t=v.text.trim();if(t){ui.draft.task='';addTask(t)}},
   later:v=>{const t=v.text.trim();if(t){ui.draft.later='';change(s=>s.later.push({id:uid(),text:t}))}},
